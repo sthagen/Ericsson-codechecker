@@ -7,12 +7,12 @@
 # -------------------------------------------------------------------------
 """ Creates a Makefile from analyzer actions. """
 
-import hashlib
 import os
 import shlex
 import uuid
 
 from codechecker_common.logger import get_logger
+from codechecker_common.util import md5_hexdigest
 
 from codechecker_statistics_collector.collectors.special_return_value import \
     SpecialReturnValueCollector
@@ -72,7 +72,7 @@ class MakeFileCreator:
         analyzer_name = self.__format_analyzer_type(action.analyzer_type)
         target_name = analyzer_name + '_' + action.source + '_' + \
             action.original_command
-        return hashlib.md5(target_name.encode('utf-8')).hexdigest()
+        return md5_hexdigest(target_name.encode('utf-8'))
 
     def __write_header(self, mfile):
         """ Write header section to the given file.
@@ -134,6 +134,8 @@ class MakeFileCreator:
         cmd = get_extdef_mapping_cmd(action, self.__config,
                                      action.source, self.__func_map_cmd)
 
+        assert self.__ctu_dir is not None
+        assert self.__ctu_temp_fnmap_folder is not None
         fnmap_tmp_dir = os.path.join(self.__ctu_dir, triple_arch,
                                      self.__ctu_temp_fnmap_folder)
         cmds.append(f'mkdir -p {fnmap_tmp_dir}')
@@ -163,6 +165,7 @@ class MakeFileCreator:
         stats_cmd, can_collect = build_stat_coll_cmd(action, self.__config,
                                                      action.source)
         if can_collect:
+            assert self.__stat_tmp_dir is not None
             cmds.append('mkdir -p ' + self.__stat_tmp_dir)
             _, source_filename = os.path.split(action.source)
             output_id = source_filename + str(uuid.uuid4()) + '.stat'
