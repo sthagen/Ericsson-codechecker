@@ -60,6 +60,7 @@ def get_argparser_ctor_args():
     return {
         'prog': 'CodeChecker cmd',
         'formatter_class': arg.RawDescriptionDefaultHelpFormatter,
+        'allow_abbrev': False,
 
         # Description is shown when the command's help is queried directly
         'description': "The command-line client is used to connect to a "
@@ -181,12 +182,25 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
         return defaults[dest] if defaults and dest in defaults \
             else argparse.SUPPRESS
 
-    f_group = parser.add_argument_group('filter arguments')
+    f_group_description = None
+    if diff_mode:
+        f_group_description = \
+            "Only the --severity, --checker-name, --checker-msg, --file " \
+            "and\n" \
+            "--review-status filters are applied to local report " \
+            "directories.\n" \
+            "Every other filter (e.g. --report-hash, --analyzer-name,\n" \
+            "--detection-status, --report-status, --tag, --component,\n" \
+            "--uniqueing, --bug-path-length, --filter-preset and the date\n" \
+            "filters) is applied only to run names on the server."
+    f_group = parser.add_argument_group('filter arguments',
+                                        f_group_description)
 
     warn_diff_mode = ""
     if diff_mode:
-        warn_diff_mode = " This can be used only if basename or newname is " \
-                         "a run name (on the remote server)."
+        warn_diff_mode = " This filter is applied only to run names on " \
+                         "the server, local report directories are " \
+                         "not filtered by it."
 
     f_group.add_argument('--uniqueing',
                          dest="uniqueing",
@@ -197,14 +211,16 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "found on different execution paths, i.e. "
                               "through different function calls. By turning "
                               "on uniqueing a report appears only once even "
-                              "if it is found on several paths.")
+                              "if it is found on several paths." +
+                         warn_diff_mode)
 
     f_group.add_argument('--report-hash',
                          nargs='*',
                          dest="report_hash",
                          metavar='REPORT_HASH',
                          default=init_default('report_hash'),
-                         help="Filter results by report hashes.")
+                         help="Filter results by report hashes." +
+                         warn_diff_mode)
 
     f_group.add_argument('--review-status',
                          nargs='*',
@@ -218,8 +234,7 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "- Confirmed: This is really a bug.\n"
                               "- False positive: This is not a bug.\n"
                               "- Intentional: This report is a bug but we "
-                              "don't want to fix it." +
-                              warn_diff_mode)
+                              "don't want to fix it.")
 
     f_group.add_argument('--detection-status',
                          nargs='*',
@@ -262,7 +277,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                          help="Filter results by bug path length. This has "
                               "the following format: <minimum_bug_path_length>"
                               ":<maximum_bug_path_length>. Valid values are: "
-                              "\"4:10\", \"4:\", \":10\"")
+                              "\"4:10\", \"4:\", \":10\"." +
+                         warn_diff_mode)
 
     f_group.add_argument('--tag',
                          nargs='*',
@@ -285,7 +301,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--file',
                          nargs='*',
@@ -331,7 +348,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "quantifiers which match any number of "
                               "characters (zero or more). So for example "
                               "\"clang*\" will match \"clangsa\" and "
-                              "\"clang-tidy\".")
+                              "\"clang-tidy\"." +
+                         warn_diff_mode)
 
     f_group.add_argument('--component',
                          nargs='*',
@@ -356,7 +374,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "date). The format of TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--fixed-at',
                          type=valid_time,
@@ -373,7 +392,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "date). The format of TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--detected-before',
                          type=valid_time,
@@ -387,7 +407,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--detected-after',
                          type=valid_time,
@@ -401,7 +422,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--fixed-before',
                          type=valid_time,
@@ -412,7 +434,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "given date. The format of TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--fixed-after',
                          type=valid_time,
@@ -423,7 +446,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "given date. The format of TIMESTAMP is "
                               "'year:month:day:hour:minute:second' (the "
                               "\"time\" part can be omitted, in which case "
-                              "midnight (00:00:00) is used).")
+                              "midnight (00:00:00) is used)." +
+                         warn_diff_mode)
 
     f_group.add_argument('--anywhere-on-report-path',
                          dest='anywhere_on_report_path',
@@ -432,7 +456,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                          action="store_true",
                          help="Filter reports where the report path not only "
                               "ends in the files given by --file or "
-                              "--component, but goes through them.")
+                              "--component, but goes through them." +
+                         warn_diff_mode)
 
     f_group.add_argument('--single-origin-report',
                          dest='single_origin_report',
@@ -441,7 +466,8 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                          action="store_true",
                          help="Filter reports where the report path is "
                               "entirely in the files specified by the "
-                              "given --component.")
+                              "given --component." +
+                         warn_diff_mode)
 
     f_group.add_argument('--report-status',
                          nargs='*',
@@ -454,7 +480,7 @@ def __add_filtering_arguments(parser, defaults=None, diff_mode=False):
                               "- Outstanding: Currently detected and "
                               "still unresolved reports.\n"
                               "- Closed: Reports marked as fixed, false "
-                              "positive, or otherwise resolved.\n" +
+                              "positive, or otherwise resolved." +
                               warn_diff_mode)
 
 
@@ -632,16 +658,15 @@ def __register_sum(parser):
                             metavar='RUN_NAME',
                             default=argparse.SUPPRESS,
                             help="Names of the analysis runs to show result "
-                                 "count breakdown for. This has the following "
-                                 "format: <run_name_1>:<run_name_2>:"
-                                 "<run_name_3> where run names can contain "
-                                 "multiple * quantifiers which matches any "
-                                 "number of characters (zero or more). So if "
-                                 "you have run_1_a_name, run_2_b_name, "
-                                 "run_2_c_name, run_3_d_name then "
-                                 "\"run_2*:run_3_d_name\" selects the last "
-                                 "three runs. Use 'CodeChecker cmd runs' to "
-                                 "get the available runs.")
+                                 "count breakdown for, separated by spaces. "
+                                 "Run names can contain multiple * "
+                                 "quantifiers which matches any number of "
+                                 "characters (zero or more). So if you have "
+                                 "run_1_a_name, run_2_b_name, run_2_c_name, "
+                                 "run_3_d_name then \"run_2* run_3_d_name\" "
+                                 "selects the last three runs. Use "
+                                 "'CodeChecker cmd runs' to get the available "
+                                 "runs.")
 
     name_group.add_argument('-a', '--all',
                             dest="all_results",
@@ -668,8 +693,13 @@ def __register_delete(parser):
                        dest="names",
                        metavar='RUN_NAME',
                        default=argparse.SUPPRESS,
-                       help="Full name(s) of the analysis run or runs to "
-                            "delete.")
+                       help="Name(s) of the analysis run or runs to "
+                            "delete. Names are matched case-insensitively "
+                            "and can contain * quantifiers which match any "
+                            "number of characters (zero or more), e.g. "
+                            "\"run_2*\" deletes every run whose name starts "
+                            "with \"run_2\". A name without * deletes only "
+                            "the run with that name.")
 
     group.add_argument('--all-before-run',
                        type=str,
@@ -744,13 +774,6 @@ def __register_suppress(parser):
                         help="Name of the analysis run to suppress or "
                              "unsuppress a report in.")
 
-    parser.add_argument('-f', '--force',
-                        dest="force",
-                        action='store_true',
-                        default=argparse.SUPPRESS,
-                        help="Enable suppression of already suppressed "
-                             "reports.")
-
     group = parser.add_mutually_exclusive_group(required=True)
 
     group.add_argument('-i', '--import',
@@ -759,7 +782,9 @@ def __register_suppress(parser):
                        metavar='SUPPRESS_FILE',
                        default=argparse.SUPPRESS,
                        help="Import suppression from the suppress file into "
-                            "the database.")
+                            "the database. The review status of the "
+                            "matching reports is always overwritten, even "
+                            "if they already have one.")
 
 
 def __register_products(parser):
@@ -1091,7 +1116,8 @@ def __register_login(parser):
                         metavar='USERNAME',
                         nargs='?',
                         default=getpass.getuser(),
-                        help="The username to authenticate with.")
+                        help="The username to authenticate with. It cannot "
+                             "contain ':'.")
 
     parser.add_argument('-d', '--deactivate', '--logout',
                         dest="logout",
@@ -1320,7 +1346,8 @@ but will return '0' if the task(s) were successfully killed as well.
                         help="""
 Request the co-operative and graceful termination of the tasks matching the
 filter(s) specified.
-'--kill' is only available to SUPERUSERs!
+'--kill' is available to the task's submitter, PRODUCT_ADMINs of the task's
+associated product, and SUPERUSERs.
 Note, that this action only submits a *REQUEST* of termination to the server,
 and tasks are free to not support in-progress kills.
 Even for tasks that support getting killed, due to its graceful nature, it
@@ -1354,8 +1381,8 @@ be considered in a Boolean AND relation (meaning: [machine ID is either "A" or
 "B"] and [the task was created by "John"]).
 
 Listing is only available for the following, privileged users:
-  - For tasks that are associated with a specific product, the PRODUCT_ADMINs
-   of that product.
+  - For tasks that are associated with a specific product, users with
+    PRODUCT_ACCESS on that product.
   - Server administrators (SUPERUSERs).
 
 Unprivileged users MUST use only the task's token to query information about
@@ -1403,8 +1430,8 @@ the task.
                          nargs='*',
                          help="Filter for tasks that execute in the context "
                               "of products specified by the given ENDPOINTs. "
-                              "This query is only available if you are a "
-                              "PRODUCT_ADMIN of the specified product(s).")
+                              "This query is only available if you have "
+                              "PRODUCT_ACCESS on the specified product(s).")
     product.add_argument("--no-product",
                          action="store_true",
                          help="Filter for server-wide tasks (not associated "
@@ -1477,11 +1504,11 @@ Timestamps for tasks are always understood as Coordinated Universal Time (UTC).
     cancel.add_argument("--only-cancelled",
                         action="store_true",
                         help="Show only tasks that received a cancel request "
-                             "from a SUPERUSER (see '--kill').")
+                             "(see '--kill').")
     cancel.add_argument("--no-cancelled",
                         action="store_true",
                         help="Show only tasks that had not received a "
-                             "cancel request from a SUPERUSER "
+                             "cancel request "
                              "(see '--kill').")
 
     consumed = task_list.add_mutually_exclusive_group(required=False)
@@ -1518,8 +1545,7 @@ def __register_token(parser):
         parser.add_argument("--expiration",
                             type=int,
                             metavar='EXPIRATION',
-                            default=argparse.SUPPRESS,
-                            required=False,
+                            required=True,
                             help="The expiry of the token in days. Minimum 1 "
                                  "and maximum 365.")
 
@@ -1906,14 +1932,15 @@ full runs.""",
         formatter_class=arg.RawDescriptionDefaultHelpFormatter,
         description="""
 Query the status of and otherwise filter information for server-side
-background tasks executing on a CodeChecker server. In addition, for server
-administartors, allows requesting tasks to cancel execution.
+background tasks executing on a CodeChecker server. In addition, allows
+requesting tasks to cancel execution for task submitters, product
+administrators (PRODUCT_ADMIN), and server administrators (SUPERUSER).
 
 Normally, the querying of a task's status is available only to the following
 users:
   - The user who caused the creation of the task.
-  - For tasks that are associated with a specific product, the PRODUCT_ADMIN
-    users of that product.
+  - For tasks that are associated with a specific product, users with
+    PRODUCT_ACCESS on that product.
   - Accounts with SUPERUSER rights (server administrators).
 """,
         help="Await, query, and cancel background tasks executing on the "

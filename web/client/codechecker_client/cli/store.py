@@ -51,6 +51,7 @@ except ImportError:
         raise NotImplementedError()
 
 from codechecker_client import client as libclient, product
+from codechecker_client.cmd_line_client import init_logger, print_banner
 from codechecker_client.task_client import await_task_termination
 from codechecker_common import arg, logger, cmd_config
 from codechecker_common.checker_labels import CheckerLabels
@@ -154,6 +155,7 @@ def get_argparser_ctor_args():
     return {
         'prog': 'CodeChecker store',
         'formatter_class': arg.RawDescriptionDefaultHelpFormatter,
+        'allow_abbrev': False,
 
         # Description is shown when the command's help is queried directly
         'description': """
@@ -205,9 +207,11 @@ def add_arguments_to_parser(parser):
                                              'reports'),
                         help="The analysis result files and/or folders "
                              "containing analysis results which should be "
-                             "parsed and printed. If multiple report "
-                             "directories are given, OFF and UNAVAILABLE "
-                             "detection statuses will not be available.")
+                             "parsed and printed. DEPRECATED: giving "
+                             "multiple report directories is deprecated "
+                             "and will be removed in a future release. "
+                             "Store each report directory into a separate "
+                             "run instead.")
 
     parser.add_argument('-t', '--type', '--input-format',
                         dest="input_format",
@@ -310,10 +314,13 @@ case of non-gating CI systems.
                         help="Delete analysis results stored in the database "
                              "for the current analysis run's name and store "
                              "only the results reported in the 'input' files. "
-                             "(By default, CodeChecker would keep reports "
-                             "that were coming from files not affected by the "
-                             "analysis, and only incrementally update defect "
-                             "reports for source files that were analysed.)")
+                             "(By default, CodeChecker updates the existing "
+                             "run: every report of the run which is not in "
+                             "the 'input' files becomes resolved (or off / "
+                             "unavailable), even if its source file was not "
+                             "analyzed. So always store the results of the "
+                             "full analysis into a run, not only a part of "
+                             "it.)")
 
     server_args = parser.add_argument_group(
         "server arguments", """
@@ -722,6 +729,8 @@ def should_be_zipped(input_file: str, input_files: Iterable[str]) -> bool:
 
 
 def get_analysis_statistics(inputs, limits):
+    # This function handles failure ZIP limits incorrectly.
+    # Namely, there is no size limit for "should_be_zipped" files.
     """
     Collects analysis statistics information and returns them.
 
@@ -904,7 +913,8 @@ def main(args):
     Store the defect results in the specified input list as bug reports in the
     database.
     """
-    logger.setup_logger(args.verbose if 'verbose' in args else None)
+    init_logger(args.verbose if 'verbose' in args else None)
+    print_banner(args.product_url)
 
     try:
         cmd_config.check_config_file(args)
@@ -927,6 +937,14 @@ def main(args):
         if not os.path.exists(input_path):
             LOG.error("Input path '%s' does not exist!", input_path)
             sys.exit(1)
+
+    input_dirs = [i for i in args.input if os.path.isdir(i)]
+    if len(input_dirs) > 1:
+        LOG.warning("Storing multiple report directories with one "
+                    "'CodeChecker store' command is deprecated and will be "
+                    "removed in a future release. Store each report "
+                    "directory into a separate run instead. Report "
+                    "directories given: %s", ', '.join(input_dirs))
 
     if 'name' not in args:
         LOG.debug("Generating name for analysis...")

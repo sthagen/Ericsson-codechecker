@@ -57,6 +57,7 @@ def get_argparser_ctor_args():
     return {
         'prog': 'CodeChecker server',
         'formatter_class': arg.RawDescriptionDefaultHelpFormatter,
+        'allow_abbrev': False,
 
         # Description is shown when the command's help is queried directly
         'description': """
@@ -320,29 +321,20 @@ databases.
                                 help="Name of the product to get "
                                      "the database status for. "
                                      "Use 'all' to list the database "
-                                     "statuses for all of the products.")
-
-    database_mgmnt.add_argument('--db-upgrade-schema',
-                                type=str,
-                                dest='product_to_upgrade',
-                                action='store',
-                                default=argparse.SUPPRESS,
-                                required=False,
-                                help="Name of the product to upgrade to the "
-                                     "latest database schema available in "
-                                     "the package. Use 'all' to upgrade all "
-                                     "of the products. "
-                                     "NOTE: Before migration it is advised"
-                                     " to create a full backup of "
-                                     "the product databases.")
+                                     "statuses for all of the products. "
+                                     "The server is not started, the "
+                                     "command exits after printing the "
+                                     "statuses.")
 
     database_mgmnt.add_argument('--db-force-upgrade',
                                 dest='force_upgrade',
                                 action='store_true',
                                 default=argparse.SUPPRESS,
                                 required=False,
-                                help="Force the server to do database "
-                                     "migration without user interaction. "
+                                help="Upgrade the schema of the "
+                                     "configuration database and of all "
+                                     "product databases without user "
+                                     "interaction, then start the server. "
                                      "NOTE: Please use with caution and "
                                      "before automatic migration it is "
                                      "advised to create a full backup of the "
@@ -460,7 +452,7 @@ def get_schema_version_from_package(migration_root):
     return pckg_schema_ver.get_current_head()
 
 
-def check_product_db_status(cfg_sql_server, migration_root, environ):
+def check_product_db_status(cfg_sql_server, migration_root):
     """
     Check the products for database statuses.
 
@@ -498,9 +490,7 @@ def check_product_db_status(cfg_sql_server, migration_root, environ):
         db = database.SQLServer.from_connection_string(pd.connection,
                                                        pd.endpoint,
                                                        RUN_META,
-                                                       migration_root,
-                                                       interactive=False,
-                                                       env=environ)
+                                                       migration_root)
         db_location = db.get_db_location()
 
         try:
@@ -520,7 +510,7 @@ def check_product_db_status(cfg_sql_server, migration_root, environ):
     return prod_status
 
 
-def __db_status_check(cfg_sql_server, migration_root, environ,
+def __db_status_check(cfg_sql_server, migration_root,
                       product_name=None) -> int:
     """
     Check and print database statuses for the given product.
@@ -530,8 +520,7 @@ def __db_status_check(cfg_sql_server, migration_root, environ,
 
     LOG.debug("Checking database status for %s product.", product_name)
 
-    prod_statuses = check_product_db_status(cfg_sql_server, migration_root,
-                                            environ)
+    prod_statuses = check_product_db_status(cfg_sql_server, migration_root)
 
     if product_name != "all":
         avail = prod_statuses.get(product_name)
@@ -554,7 +543,6 @@ class NonExistentProductError(Exception):
 
 
 def __db_migration(migration_root,
-                   environ,
                    endpoint: str,
                    connection_string: str,
                    init_instead_of_upgrade: bool) -> DBStatus:
@@ -562,9 +550,7 @@ def __db_migration(migration_root,
         db = database.SQLServer.from_connection_string(connection_string,
                                                        endpoint,
                                                        RUN_META,
-                                                       migration_root,
-                                                       interactive=False,
-                                                       env=environ)
+                                                       migration_root)
         if init_instead_of_upgrade:
             LOG.info("[%s] Initialising...", endpoint)
             status = db.connect(init=True)
@@ -596,30 +582,16 @@ def __db_migration(migration_root,
 
 
 def __db_migration_multiple(
-    cfg_sql_server, migration_root, environ,
-    products_requested_for_upgrade: list[str] | None = None,
+    cfg_sql_server, migration_root,
     force_upgrade: bool = False
 ) -> int:
     """
-    Migrates the schema for the product database
-    ``products_requested_for_upgrade`` if specified, or all configured
-    products (default).
+    Migrates the schema of all configured product databases.
     """
-    LOG.info("Preparing schema upgrade for '%s'",
-             "', '".join(products_requested_for_upgrade)
-             if products_requested_for_upgrade else "<all products>")
+    LOG.info("Preparing schema upgrade for <all products>")
 
     prod_statuses = check_product_db_status(cfg_sql_server,
-                                            migration_root,
-                                            environ)
-    products_to_upgrade: list[str] = []
-    for endpoint in (products_requested_for_upgrade or []):
-        avail = prod_statuses.get(endpoint)
-        if not avail:
-            LOG.error("No product was found with endpoint '%s'", endpoint)
-            return 1
-        products_to_upgrade.append(endpoint)
-
+                                            migration_root)
     products_to_upgrade = list(prod_statuses.keys())
     products_to_upgrade.sort()
 
@@ -662,9 +634,7 @@ def __db_migration_multiple(
                     cast(str, connection_str),
                     endpoint,
                     RUN_META,
-                    migration_root,
-                    interactive=False,
-                    env=environ)
+                    migration_root)
                 db_status = db.connect()
 
                 status_str = database_status.db_status_msg.get(
@@ -725,9 +695,9 @@ def __db_migration_multiple(
                      "jobs...", thr_count)
             for product_cfg, return_status in \
                     zip(scheduled_upgrades_or_inits, executor.map(
-                        # Bind the first 2 non-changing arguments of
+                        # Bind the first non-changing argument of
                         # __db_migration, this is fixed for the execution.
-                        partial(__db_migration, migration_root, environ),
+                        partial(__db_migration, migration_root),
                         # Transform list[tuple[str, str, bool]] into an
                         # Iterable[tuple[str], tuple[str], tuple[bool]],
                         # and immediately unpack it, thus providing the other
@@ -901,16 +871,14 @@ def server_init_start(args):
         LOG.info("'--force-authentication' was passed as a command-line "
                  "option. The server will ask for users to authenticate!")
 
+    workspace_dir = os.path.abspath(args.workspace)
+
     context = webserver_context.get_context()
-    context.codechecker_workspace = args.workspace
+    context.codechecker_workspace = workspace_dir
     context.db_username = args.dbusername
 
-    environ = env.extend(context.path_env_extra,
-                         context.ld_lib_path_extra)
-
     cfg_sql_server = database.SQLServer.from_cmdline_args(
-        vars(args), "config", CONFIG_META, context.config_migration_root,
-        interactive=True, env=environ)
+        vars(args), "config", CONFIG_META, context.config_migration_root)
 
     LOG.info("Checking configuration database ...")
     db_status = cfg_sql_server.connect()
@@ -963,32 +931,13 @@ def server_init_start(args):
 
     # Configuration database setup and check is needed before database
     # statuses can be checked.
-    try:
-        if args.status:
-            ret = __db_status_check(cfg_sql_server,
-                                    context.migration_root,
-                                    environ,
-                                    args.status)
-            sys.exit(ret)
-    except AttributeError:
-        LOG.debug('Status was not in the arguments.')
-
-    try:
-        if args.product_to_upgrade:
-            ret = __db_migration_multiple(
-                cfg_sql_server,
-                context.migration_root,
-                environ,
-                [args.product_to_upgrade]
-                if args.product_to_upgrade != "all" else None,
-                force_upgrade)
-            sys.exit(ret)
-    except AttributeError:
-        LOG.debug('Product upgrade was not in the arguments.')
+    if 'status' in args:
+        sys.exit(__db_status_check(cfg_sql_server,
+                                   context.run_migration_root,
+                                   args.status))
 
     # Create the main database link from the arguments passed over the
     # command line.
-    workspace_dir = os.path.abspath(args.workspace)
     default_product_path = os.path.join(workspace_dir, 'Default.sqlite')
 
     # The 'Default' product should only be auto-created when the config
@@ -1011,7 +960,7 @@ def server_init_start(args):
 
         prod_server = database.SQLiteDatabase(
             "Default", default_product_path, RUN_META,
-            context.run_migration_root, environ)
+            context.run_migration_root)
 
         LOG.debug("Checking 'Default' product database.")
         db_status = prod_server.connect()
@@ -1022,7 +971,12 @@ def server_init_start(args):
                 LOG.error("Failed to configure default product")
                 sys.exit(1)
 
-        product_conn_string = prod_server.get_connection_string()
+        # Store the database path relative to the workspace directory, so
+        # moving the workspace/config directory elsewhere does not break
+        # the product's database connection (see #3081).
+        product_conn_string = database.SQLiteDatabase(
+            "Default", 'Default.sqlite', RUN_META,
+            context.run_migration_root).get_connection_string()
 
         server.add_initial_run_database(
             cfg_sql_server, product_conn_string)
@@ -1031,8 +985,7 @@ def server_init_start(args):
                  default_product_path)
 
     prod_statuses = check_product_db_status(cfg_sql_server,
-                                            context.run_migration_root,
-                                            environ)
+                                            context.run_migration_root)
 
     upgrade_available = {}
     for k, v in prod_statuses.items():
@@ -1045,13 +998,10 @@ def server_init_start(args):
         LOG.warning("Multiple products can be upgraded, make a backup!")
         __db_migration_multiple(cfg_sql_server,
                                 context.run_migration_root,
-                                environ,
-                                None,
                                 force_upgrade)
 
         prod_statuses = check_product_db_status(cfg_sql_server,
-                                                context.run_migration_root,
-                                                environ)
+                                                context.run_migration_root)
     print_prod_status(prod_statuses)
 
     non_ok_db = False
@@ -1079,7 +1029,7 @@ def server_init_start(args):
 
     try:
         return server.start_server(args.config_directory,
-                                   args.workspace,
+                                   workspace_dir,
                                    package_data,
                                    args.view_port,
                                    cfg_sql_server,
@@ -1087,7 +1037,6 @@ def server_init_start(args):
                                    'force_auth' in args,
                                    args.skip_db_cleanup,
                                    context,
-                                   environ,
                                    machine_id,
                                    args.api_handler_processes,
                                    args.task_worker_processes)

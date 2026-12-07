@@ -75,16 +75,14 @@ is handled.
 
  * `refresh_time`
 
-    (in seconds) Refresh time of the local session objects. We use local session
-    to prevent huge number of queries to the database. These sessions are stored
-    in the memory so if multiple CodeChecker servers use the same configuration
-    database these should be synced with each other and with the database. This
-    option defines the lifetime of the local session sets that after this many
-    seconds since last session access the local session is permanently
-    invalidated.
-
-    This option can be changed and reloaded without server restart by using the
-    `--reload` option of CodeChecker server command.
+    (in seconds, default: `60`) Defines how often active sessions are
+    re-validated against the central database. After a user logs out, their
+    session is invalidated on all server workers within at most `refresh_time`
+    seconds, and likewise an expired session may stay active for at most
+    `refresh_time` seconds. Lower this value to shorten that window at the cost
+    of more frequent database queries, or set it to `0` to validate on every
+    request. This option can be changed and reloaded without server restart by
+    using the `--reload` option of CodeChecker server command.
 If the server is shut down, every session is **immediately** invalidated. The
 running sessions are only stored in the server's memory, they are not written
 to storage.
@@ -595,7 +593,8 @@ results. In such cases it is mandatory to authenticate to the server. This
 action is used to perform an authentication in the command-line.
 
 positional arguments:
-  USERNAME              The username to authenticate with. (default: <username>)
+  USERNAME              The username to authenticate with. It cannot contain
+                        ':'. (default: <username>)
 
 optional arguments:
   -h, --help            show this help message and exit
@@ -636,7 +635,11 @@ package to your home directory and rename it to `.codechecker.passwords.json`
 After creating the new file open `~/.codechecker.passwords.json`.
 
 The `credentials` section is used by the client to read pre-saved
-authentication data in `username:password` format.
+authentication data in `username:password` format. The first `:` separates
+the user name from the password, so user names cannot contain `:`, but
+passwords can (e.g. `"user:pa:ss"` is user `user` with password `pa:ss`).
+The `CC_PASSWORD` environment variable holds only the password, so it can
+contain `:` as well.
 
 ```json
 {
@@ -717,7 +720,7 @@ Personal tokens can be written instead of the user's password in the
 
 ```
 usage: CodeChecker cmd token new [-h] [--description DESCRIPTION]
-                                 [--url SERVER_URL]
+                                 --expiration EXPIRATION [--url SERVER_URL]
                                  [--verbose {info,debug,debug_analyzer}]
                                  NAME
 
@@ -731,6 +734,9 @@ options:
   --description DESCRIPTION
                         A custom textual description to be shown alongside the
                         token.
+  --expiration EXPIRATION
+                        The expiry of the token in days. Minimum 1 and maximum
+                        365.
 
 common arguments:
   --url SERVER_URL      The URL of the server to access, in the format of
